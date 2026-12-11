@@ -16,8 +16,8 @@ infrastructure to provision.
 |-----|---------|----------------|
 | **Lab 1** | Sara | A **Maintenance Genie** agent, driven from Genie One alongside the pre-built Sales Genie, enriched with a you.com MCP tool |
 | **Lab 2** | Marc | Manager analysis — `ai_parse_document()` + `ai_extract()` turn technicians' fault-report PDFs into insights |
-| **Lab 3** | Marc | A **custom agent** deployed as a **Databricks App** with a human-in-the-loop approval gate; add durable **short-term memory on Lakebase** via the AI assistant, then observe with **MLflow traces** and a **Review App** |
-| **Lab 4** | Tim (Platform) | Govern **reusable AI blocks** with the **AI Gateway** — a PII-blocking, rate-limited, logged model endpoint + an approval-gated you.com MCP tool; tested in the Playground |
+| **Lab 3** | Marc | A **custom agent** built with the **Agent Bricks CLI** and deployed to **Agent Runtime** as a Databricks App. An approval gate survives a restart, a **managed session** can be forked for a what-if, **managed memory** carries a rule into new chats, a **memory pipeline** learns a preference from a past chat, and **memory history** shows who wrote each memory |
+| **Lab 4** | Tim (Platform) | Govern **reusable AI blocks** with the **Unity AI Gateway** — a guardrailed, traffic-routed, logged model service + an approval-gated you.com MCP tool; tested in the Playground |
 
 ## Prerequisites
 
@@ -26,17 +26,28 @@ infrastructure to provision.
   it defaults to **"Serverless Starter Warehouse"** (present on Free Edition). On a shared
   workspace with a different name, update the `warehouse_id` lookup in `bundle/databricks.yml`.
 - A region that supports **AI Functions** (`ai_parse_document`, `ai_extract`), **Agent
-  Bricks** (Lab 2), **Databricks Apps** + a **Foundation Model serving endpoint** (Lab 3),
-  and — for Lab 4 — the **Unity AI Gateway (Beta)**.
+  Bricks** (Lab 2), and — for Lab 4 — the **Unity AI Gateway (Beta)**.
 - Permission to **create a Unity Catalog catalog** (or an existing catalog you can write
   to). The bootstrap notebook creates the catalog for you — default `sunny_bay_roastery` —
   and seeds all the data, so there's no other workshop to install. If catalog creation is
   restricted on your workspace, set the notebook's `catalog` widget to one an admin already
   made (it falls back to using the existing catalog).
-- **Lab 4 only:** admin rights to create a **model serving endpoint** and configure its
-  **AI Gateway** guardrails, plus the **you.com MCP** connection (registered in Lab 1). It's
-  all UI-driven and Free-Edition friendly. The `ucode` coding-agent step is an optional
-  **bonus** that needs a non-Free workspace.
+- **Lab 3 needs a standard workspace, not Free Edition.** It also needs the **Agent Memory
+  Sessions** preview enabled (managed sessions and managed memory depend on it). If a Lab 3 step
+  fails with a "preview" or "not enabled" error, tell your facilitator.
+- **Lab 3 runs on your laptop, not in the workspace.** Install these there:
+  - the **Databricks CLI**, signed in to your workspace profile;
+  - **uv** and **Python 3.11+**;
+  - the **`agentbricks` CLI v0.11.0**: `uv tool install databricks-agentbricks==0.11.0`.
+
+  The deployed agent runs as a **Databricks App**.
+- **Lab 1 uses Genie One's newer features** (user skills, scheduled tasks, and the Gmail and
+  you.com connectors). Some may not be available on Free Edition; the lab's facilitator note covers
+  the fallback.
+- **Lab 4 needs admin rights** to create a **model service** and configure its **AI Gateway**
+  policies, plus the **you.com MCP** connection (registered in Lab 1). Most of it is UI-driven and
+  works on Free Edition. The **inference table** in Task 1 needs a standard workspace. The `ucode`
+  coding-agent step is an optional **bonus**.
 
 > Not using Free Edition or have not admin rights on your environment? See each lab's admin/prerequisite callouts — one admin
 > registers the you.com MCP service, governs a model for Lab 4, and grants participants
@@ -70,18 +81,18 @@ infrastructure to provision.
 
 The bootstrap creates:
 - `coffee_maintenance` schema with `machines`, `fault_events`, `service_orders`, and
-  `location_managers` tables (the roster maps each location to its manager, used by Lab 3)
+  `location_managers` tables (the roster maps each location to its manager)
 - `gold` sales star schema — `fact_coffee_sales` + `dim_store`/`dim_product`/`dim_customer`/`dim_date`
   (generated + transformed by the sales pipeline, history from 2010)
 - `gold.sm_fact_coffee_sales_genie` — a governed **metric view** over the star schema
-- **Sunny Bay Sales Genie** — pre-built over the metric view (Labs 1 & 3)
+- **Sunny Bay Sales Genie** — pre-built over the metric view (Lab 1)
 - **[Final] Sunny Bay Roastery - Sales Report** — an AI/BI dashboard over the metric view
 - 10 fault report PDFs in a UC Volume
 - `fault_reports_structured` table — the Lakeflow pipeline runs `ai_parse_document()`
   + `ai_extract()` across all 10 PDFs (used in Lab 2)
 - `create_service_order` UC function
-- **Lakebase** (autoscaling Postgres) for Lab 3's durable short-term memory — each participant
-  uses their **own** project, set up by the `add-lakebase-short-term-memory` skill (no shared instance)
+- **No Lakebase in Lab 0.** Lab 3 creates its own stores (memory, sessions, and traces) when you run
+  `agentbricks deploy`, so there is nothing to set up here for it
 
 ---
 
@@ -117,22 +128,23 @@ agents-in-a-day/
 │           ├── fault_report_pipeline.py ← ai_parse_document + ai_extract
 │           ├── silver/         ← sales silver transforms (dims + fact)
 │           └── gold/           ← sales gold transforms (dims + fact)
-├── app/                        ← Lab 3: Marc's agent on the agent-langgraph template
-│   ├── app.yaml                ← Databricks App config (Genie space IDs, serving endpoint)
-│   ├── agent_server/
-│   │   ├── dispatch.py         ← LangGraph StateGraph: control flow + approval interrupt + scoring
-│   │   ├── tools.py            ← Genie spaces, create_service_order, location roster
-│   │   ├── agent.py            ← template ResponsesAgent handlers (routes plan/explain/qa/approve)
-│   │   └── start_server.py, utils.py ← unchanged from the template
-│   ├── scripts/                ← template quickstart / start-app / deploy helpers
-│   └── tests/                  ← offline dry-run smoke tests (AGENT_DRY_RUN=1)
+├── lab3-agent/                   ← Lab 3: Marc's dispatch agent (LangGraph), built with the agentbricks CLI
+│   ├── agent/                    ← dispatch.py (graph, approval gate), sample fleet data, memory rules, sessions
+│   ├── runtime/                  ← Agent Runtime adapter and the chat UI
+│   ├── scripts/                  ← seed_marc_history.py (seeds a past chat for the memory pipeline)
+│   ├── tests/                    ← offline tests (sample data, AGENT_DRY_RUN=1)
+│   ├── app.yaml                  ← Databricks App runtime settings (no workspace values)
+│   └── pyproject.toml            ← Python dependencies (uv)
+├── app/                          ← the previous dispatch agent (agent-langgraph template), kept for reference.
+│                                   Lab 3 does not use it. The bootstrap still copies skill files from its
+│                                   .claude/skills/ folder into Genie Code (dispatch-plan, used in Lab 2)
 ├── labs/
 │   ├── notebooks/                ← the four labs as Databricks notebooks (import these)
-│   │   ├── Lab 1 - Sara - Genie One.py
+│   │   ├── Lab 1 - Genie One.py
 │   │   ├── Lab 2 - Document Intelligence.py
 │   │   ├── Lab 3 - Build the Custom Agent.py
-│   │   └── Lab 4 - AI Gateway and Write-back.py
+│   │   └── Lab 4 - Unity Gateway.py
 │   ├── artifacts/                ← per-lab screenshots (referenced by the notebooks)
-│   └── Deep Dives/               ← optional deep dives (e.g. Observability & Feedback)
+│   └── Deep Dives/               ← optional deep dives (Observability & Feedback)
 └── README.md
 ```

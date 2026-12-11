@@ -8,9 +8,11 @@
 # MAGIC and the sales dashboard. No other workshop to install first.
 # MAGIC
 # MAGIC This notebook creates:
-# MAGIC - `coffee_maintenance` schema — `machines`, `fault_events`, `service_orders` tables
+# MAGIC - `coffee_maintenance` schema — `machines`, `fault_events`, `service_orders`, `location_managers` tables
 # MAGIC - Fault report PDFs in a UC Volume
-# MAGIC - `create_service_order` UC function (Lab 5)
+# MAGIC - `create_service_order` UC function (the live service-order write-back; the Lab 3 agent runs as a dry run and does not call it)
+# MAGIC
+# MAGIC It does **not** create Lakebase or an agent app. Lab 3 creates its own stores when you deploy its agent.
 # MAGIC
 # MAGIC > ✏️ **Only one thing to configure:** the `catalog` widget. When run as a job it's
 # MAGIC > passed in from `databricks.yml`; set it to a catalog you can write to.
@@ -94,9 +96,9 @@ print(f"✅ Machines: {count} rows → {catalog}.{MAINT}.machines")
 # MAGIC %md
 # MAGIC ## 👥 Step 2b — Location managers roster
 # MAGIC
-# MAGIC Marc is a **manager** over 12 location managers. His custom agent (Lab 3) maps a
-# MAGIC flagged machine → its location → the manager to notify, so it can draft an addressed
-# MAGIC message. Sara (from Lab 1) manages **Mission**.
+# MAGIC Marc is a **manager** over 12 location managers. This roster maps a flagged machine → its
+# MAGIC location → the manager to notify. Lab 3's agent uses built-in sample data with the same managers,
+# MAGIC so this table is reference data. Sara (from Lab 1) manages **Mission**.
 
 # COMMAND ----------
 
@@ -107,7 +109,7 @@ CREATE TABLE IF NOT EXISTS `{catalog}`.`{MAINT}`.`location_managers` (
   manager_email  STRING
 )
 USING DELTA
-COMMENT 'Location manager for each of the 12 Sunny Bay locations (Lab 3 people-coordination)'
+COMMENT 'Location manager for each of the 12 Sunny Bay locations'
 """)
 
 spark.sql(f"""
@@ -172,7 +174,7 @@ print(f"✅ Fault events: {count} rows → {catalog}.{MAINT}.fault_events")
 
 # COMMAND ----------
 # MAGIC %md
-# MAGIC ## 📝 Step 4 — Service orders table (Lab 5 write-back target)
+# MAGIC ## 📝 Step 4 — Service orders table (target of the create_service_order function)
 
 # COMMAND ----------
 
@@ -187,10 +189,10 @@ CREATE TABLE IF NOT EXISTS `{catalog}`.`{MAINT}`.`service_orders` (
   status            STRING   -- 'pending', 'dispatched', 'completed'
 )
 USING DELTA
-COMMENT 'Service orders created by Marc via the custom agent  -  populated in Lab 3'
+COMMENT 'Service orders. Empty after setup; rows are written by create_service_order'
 """)
 
-print(f"✅ Service orders table ready (empty  -  Lab 3 populates it)")
+print(f"✅ Service orders table ready (empty after setup)")
 print(f"   → {catalog}.{MAINT}.service_orders")
 
 # COMMAND ----------
@@ -233,7 +235,7 @@ print(f"\n✅ {len(pdfs)} fault report PDFs → {VOLUME_PATH}")
 
 # COMMAND ----------
 # MAGIC %md
-# MAGIC ## 🔩 Step 6 — Register `create_service_order` UC function (Lab 3)
+# MAGIC ## 🔩 Step 6 — Register `create_service_order` UC function (the live write-back path)
 
 # COMMAND ----------
 
@@ -245,7 +247,7 @@ CREATE OR REPLACE FUNCTION `{catalog}`.`{MAINT}`.`create_service_order`(
   technician_notes STRING COMMENT 'Free-text notes for the technician'
 )
 RETURNS STRING
-COMMENT 'Creates a service order and returns the new order ID. Used by Marc\\'s custom agent in Lab 3.'
+COMMENT 'Creates a service order and returns the new order ID. Used by the live write-back path only.'
 LANGUAGE PYTHON
 AS $$
 import random
@@ -287,7 +289,7 @@ print()
 print("Maintenance assets (this notebook):")
 print(f"  🔧 Machines      : {catalog}.{MAINT}.machines             (12 rows)")
 print(f"  ⚡ Fault events  : {catalog}.{MAINT}.fault_events         (12 rows)")
-print(f"  📝 Service orders: {catalog}.{MAINT}.service_orders       (empty  -  Lab 5)")
+print(f"  📝 Service orders: {catalog}.{MAINT}.service_orders       (empty after setup)")
 print(f"  📂 Fault reports : /Volumes/{catalog}/{MAINT}/fault_reports   (10 files)")
 print(f"  🔩 UC function   : {catalog}.{MAINT}.create_service_order")
 print()
@@ -298,4 +300,4 @@ print(f"  🧞 Sales Genie   : \"Sunny Bay Sales Genie\" (over the metric view)"
 print(f"  📊 Dashboard     : \"[Final] Sunny Bay Roastery - Sales Report\"")
 print(f"  🗂️  fault_reports_structured : built by the Lakeflow pipeline task (used from Lab 2)")
 print()
-print("Next: open  labs/Lab 1  -  Sara's arc  and follow along!")
+print("Next: open  labs/notebooks/Lab 1 - Genie One.py  and follow along!")

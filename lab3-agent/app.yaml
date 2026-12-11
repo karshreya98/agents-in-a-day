@@ -1,0 +1,19 @@
+# Runtime settings for the deployed agent. This file is copied into your own project, so it holds
+# no workspace values. Do not paste store names, experiment IDs or database settings here.
+#
+# `agentbricks deploy` fills in the rest from your agent.toml: it creates your memory store, session
+# store and trace experiment (named there) and wires them into the app. Agent Bricks injects the
+# Runtime Store connection itself.
+command:
+- uv
+- run
+- start-server
+env:
+- name: AGENT_DRY_RUN
+  value: '1'
+- name: PIP_INDEX_URL
+  value: https://pypi.org/simple/
+- name: UV_INDEX_URL
+  value: https://pypi.org/simple/
+- name: UV_DEFAULT_INDEX
+  value: https://pypi.org/simple/

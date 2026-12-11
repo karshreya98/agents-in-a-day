@@ -23,7 +23,7 @@ env:
     value: "300"
   # Sample-data mode: the agent runs on built-in Sunny Bay data, so the app deploys with
   # no resources or config to wire up. Wiring the real Genie spaces + governed write-back
-  # is Lab 4 (AI Gateway and Write-back).
+  # is Lab 4 (Unity Gateway).
   - name: AGENT_DRY_RUN
     value: "1"
   # Lab 3 · Task 3 — durable short-term memory. Point the app at THIS participant's own

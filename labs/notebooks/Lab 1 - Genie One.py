@@ -50,8 +50,8 @@
 # MAGIC In this lab you'll wear two hats: first you set up the Genie agent (a quick,
 # MAGIC one-time build), then you step into Sara's shoes and just ask questions.
 # MAGIC
-# MAGIC You build **one** Genie agent here — a **Maintenance Genie** (the one Sara, and later
-# MAGIC Marc's custom agent in Lab 3, needs for machine faults) — over the maintenance tables the
+# MAGIC You build **one** Genie agent here — a **Maintenance Genie** (the one Sara needs for machine
+# MAGIC faults) — over the maintenance tables the
 # MAGIC setup job seeded. The setup job also **pre-built a Sales Genie** (Sunny Bay coffee sales
 # MAGIC by store), so you end up with two agents in the workspace and talk to *both* through
 # MAGIC Genie One, which routes each question to the right agent.
@@ -94,8 +94,9 @@
 # MAGIC > still match. A thin description is the most common reason Genie One skips an
 # MAGIC > agent (see the callout in Step 3).
 # MAGIC
-# MAGIC > 💡 &nbsp;You'll reuse this exact Genie agent in **Lab 3** as one of the tools Marc's custom
-# MAGIC > agent composes — building it once here means it's ready when you get there.
+# MAGIC > 💡 &nbsp;Marc's work in **Lab 3** is built on answers like the ones this Genie agent gives. The Lab 3
+# MAGIC > agent runs on sample data shaped like them, so it does not call this agent. Connecting the live
+# MAGIC > Genie agents to it is a natural next step after the workshop.
 # MAGIC
 # MAGIC > 📝 &nbsp;**You already have a second agent — the setup job pre-built a `Sunny Bay Sales Genie`**
 # MAGIC > over the governed sales **metric view** (`sunny_bay_roastery.gold.sm_fact_coffee_sales_genie`),
@@ -104,7 +105,7 @@
 # MAGIC
 # MAGIC > 📝 &nbsp;You now have two Genie agents in the workspace — the maintenance one you just built and
 # MAGIC > the pre-built sales one. That's exactly what Genie One needs to demonstrate routing in
-# MAGIC > Step 3, and both become tools of Marc's custom agent in Lab 3.
+# MAGIC > Step 3. Both are the kind of answer Marc's custom agent works from in Lab 3.
 
 # COMMAND ----------
 
@@ -160,8 +161,8 @@
 # MAGIC %md
 # MAGIC > 💡 &nbsp;Ask *"which machines need attention this week and why?"* in **chat mode**, then again in
 # MAGIC > **agent mode**. Chat mode gives you one query's worth of answer; agent mode breaks the
-# MAGIC > question down and works through it. That contrast is exactly what you're building at
-# MAGIC > scale in Lab 3 — the custom agent runs this kind of planning across *multiple* tools.
+# MAGIC > question down and works through it. That contrast is the same idea behind Marc's custom agent
+# MAGIC > in Lab 3, which plans its steps as an explicit pipeline you can read in code.
 # MAGIC
 # MAGIC > 📝 &nbsp;Genie answers from the governed tables only — right now, the machine registry, fault
 # MAGIC > events, and service orders. It can't yet read the *fault report PDFs*; that's what
@@ -257,7 +258,7 @@
 # MAGIC > **Facilitator tip:** this is worth demoing deliberately. Ask a vague question, show the
 # MAGIC > unattributed query result, then improve the description and ask again. Watching the
 # MAGIC > agent *become* the source teaches why descriptions are routing rules — the same lesson
-# MAGIC > Lab 3 builds on when the custom agent picks between its tools.
+# MAGIC > Lab 3 builds on, where a router decides which step handles each message.
 
 # COMMAND ----------
 

@@ -1,7 +1,7 @@
 # Databricks notebook source
 # DBTITLE 1,Cell 1
 # MAGIC %md
-# MAGIC # 🔒 Lab 4 — Unity Gateway and Write-back
+# MAGIC # 🔒 Lab 4 — Unity Gateway
 # MAGIC
 # MAGIC **Persona: Tim (Platform IT)** &nbsp;·&nbsp; **Unity Gateway · service policies · MCP · Playground**
 # MAGIC
@@ -44,12 +44,11 @@
 # MAGIC interactions between models, agents, MCP servers, and tools — access control, **contextual service
 # MAGIC policies**, traffic management, and monitoring, in one place.
 # MAGIC
-# MAGIC > 💡 &nbsp;**See the app that started it all.** Before you begin, take a look at Marc's dispatch
-# MAGIC > agent on the **Apps** page: sidebar → **Compute → Apps** → **`marc-dispatch-agent`**.
-# MAGIC > This is the agent you (or the setup job) deployed in Lab 3 — and the reason Tim needs
-# MAGIC > governed building blocks underneath.
+# MAGIC > 💡 &nbsp;**See the app you deployed in Lab 3.** Before you begin, open the **Apps** page: the app grid at the top
+# MAGIC > right → **Databricks Apps** → **Apps**, then find **`agent-bricks-marc-<firstname>`**. This is Marc's dispatch agent, and the
+# MAGIC > reason Tim needs governed building blocks underneath.
 # MAGIC
-# MAGIC <img src="../artifacts/Lab%204/apps.png" width="620" style="border-radius:8px" alt="Sidebar navigation: Compute → Apps, showing the marc-dispatch-agent">
+# MAGIC <img src="../artifacts/Lab%204/apps.png" width="620" style="border-radius:8px" alt="Databricks Apps list, filtered to the marc-demo app agent-bricks-marc-demo">
 
 # COMMAND ----------
 
@@ -423,7 +422,7 @@
 # MAGIC   </div>
 # MAGIC   <div style="flex:1;min-width:250px;border:1px solid #E3D6C2;border-top:4px solid #7A4BC2;border-radius:14px;padding:18px;background:#fff">
 # MAGIC     <div style="font:700 18px system-ui;color:#7A4BC2;margin-bottom:6px">🤖 Marc</div>
-# MAGIC     <div style="font-size:13.5px;line-height:1.5;color:#3a4250">Built a custom agent, deployed it as a Databricks App with a human-in-the-loop approval gate, gave it durable memory on Lakebase, and had experts review it through MLflow.</div>
+# MAGIC     <div style="font-size:13.5px;line-height:1.5;color:#3a4250">Built a custom agent on Agent Runtime and deployed it as a Databricks App. Kept a paused approval safe through a restart, tested a what-if in a forked session, gave it memory that carries rules across chats, and checked who wrote each memory in the memory history.</div>
 # MAGIC   </div>
 # MAGIC   <div style="flex:1;min-width:250px;border:1px solid #CBEAD8;border-top:4px solid #2F9E68;border-radius:14px;padding:18px;background:#fff">
 # MAGIC     <div style="font:700 18px system-ui;color:#2F7A54;margin-bottom:6px">🔒 Tim (platform IT)</div>
@@ -437,11 +436,12 @@
 # MAGIC %md
 # MAGIC **What you take home:**
 # MAGIC
-# MAGIC - The Genie agents and the custom agent — point them at your own data next week.
-# MAGIC - The **Unity Gateway blocks pattern** — govern models and tools once, reuse everywhere, on
-# MAGIC   *your* terms.
-# MAGIC - *(If you do the deep dive)* the MLflow trace + Review App loop — how to harden any agent
-# MAGIC   with expert feedback.
+# MAGIC - The Genie agents and the custom agent. The next step is connecting the custom agent to your own data.
+# MAGIC - The **Unity Gateway blocks pattern**: govern models and tools once, reuse everywhere, on *your* terms.
+# MAGIC - **Memory history as an audit trail.** Marc's agent relies on memories that the agent and the memory
+# MAGIC   pipeline wrote. Memory history records who wrote each one and the request or run behind it. Tim asks
+# MAGIC   the same question about every model and tool: who did what, and can we prove it?
+# MAGIC - *(If you do the deep dive)* how to look inside an agent's MLflow traces and score it with an LLM judge.
 
 # COMMAND ----------
 
@@ -450,12 +450,12 @@
 # MAGIC ### What Happens Next?
 # MAGIC
 # MAGIC - **Go deeper on observability & feedback** → **Deep Dive: Observability & Feedback**
-# MAGIC   — see *inside* Marc's agent with MLflow traces, add an LLM-as-a-judge scorer, and collect
-# MAGIC   human feedback through a Review App.
+# MAGIC   — see *inside* Marc's agent with MLflow traces and add an LLM-as-a-judge scorer. It also covers
+# MAGIC   human review, and says which parts are not yet verified on Agent Runtime.
 # MAGIC - Build the *next* Sunny Bay use case (a returns bot, an invoice reader) on top of the two
 # MAGIC   governed blocks you just created — it inherits the guardrails automatically.
 # MAGIC - Drop a new PDF into `/Volumes/sunny_bay_roastery/coffee_maintenance/fault_reports/` and watch it
 # MAGIC   flow into `fault_reports_structured` via the Lab 0 Lakeflow pipeline.
 # MAGIC
 # MAGIC > 💡 &nbsp;**Tip** — Ask your facilitator about follow-up deep-dive sessions on **Agent Bricks**,
-# MAGIC > **Lakebase**, and **Databricks Apps**.
+# MAGIC > **Agent Runtime**, and **Databricks Apps**.

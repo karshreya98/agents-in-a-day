@@ -1,389 +1,521 @@
 # Databricks notebook source
-# DBTITLE 1,Cell 1
 # MAGIC %md
-# MAGIC # 🤖 Lab 3 — Build the Custom Agent
+# MAGIC # 🤖 Lab 3 — Marc's Agent Learns How Marc Works
 # MAGIC
-# MAGIC **Persona: Marc** &nbsp;·&nbsp; **Databricks Apps · LangGraph · Lakebase · Genie Code**
+# MAGIC **Persona: Marc** &nbsp;·&nbsp; **Agent Bricks CLI · Agent Runtime · Managed sessions · Managed memory**
 # MAGIC
-# MAGIC Deploy a custom agent as a Databricks App, read where its control flow lives, and add durable
-# MAGIC short-term memory on Lakebase — without writing the code yourself.
+# MAGIC Marc's dispatch agent already plans the week and waits for his approval before it raises a service order.
+# MAGIC In this lab you build it yourself with the **Agent Bricks CLI**, deploy it, and then add one capability at a time:
+# MAGIC it keeps a paused plan safe through a restart, lets Marc test a what-if in its own chat, remembers a rule Marc
+# MAGIC asks it to remember, and picks up a preference Marc mentioned in passing in an earlier chat.
 # MAGIC
-# MAGIC 📘 Reference: [**Author a custom agent** — Databricks docs](https://docs.databricks.com/aws/en/agents/custom-agents/author-agent)
+# MAGIC 📘 Reference: [**Agent Bricks CLI**](https://docs.databricks.com/aws/en/agents/custom-agents/agent-bricks-cli) · [**Agent Runtime**](https://docs.databricks.com/aws/en/agents/deploy/agent-runtime) · [**Managed sessions**](https://docs.databricks.com/aws/en/agents/agent-memory/managed-sessions) · [**Managed memory**](https://docs.databricks.com/aws/en/agents/agent-memory/managed-memory)
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ### 🎯 Learning objectives
+# MAGIC ### 🎯 Learning Objectives
 # MAGIC
 # MAGIC By the end of this lab you will be able to:
 # MAGIC
-# MAGIC - **Create a custom agent app** on Databricks from the Apps UI.
-# MAGIC - Read the agent's source code and find **where the control flow is defined**.
-# MAGIC - Use the in-product **Genie Code assistant to add a Databricks capability** — durable **short-term agent memory backed by Lakebase** — without writing the code yourself.
-
-# COMMAND ----------
-
-# DBTITLE 1,Cell 3
-# MAGIC %md
-# MAGIC ### 📖 Introduction
-# MAGIC
-# MAGIC > 💡 &nbsp;**The app is already running.** A pre-deployed **`marc-dispatch-agent`** is live
-# MAGIC > on the **Apps** page — open it any time to see the finished agent in action.
-# MAGIC >
-# MAGIC > **We encourage you to build your own copy** by following the tasks below (append your
-# MAGIC > name, e.g. `marc-dispatch-agent-sara`). If time is short, skip Task 1 and use the
-# MAGIC > pre-deployed app instead — **Task 2** (read the code) and **Task 3** (add Lakebase
-# MAGIC > memory) are the most important parts of this lab and work with either copy.
-# MAGIC
-# MAGIC Sara manages one store. **Marc runs all 12.**
-# MAGIC
-# MAGIC Labs 1–2 gave Marc the raw signal he needs, but not the decision:
-# MAGIC
-# MAGIC - **Sara's Maintenance Genie (Lab 1)** — the governed, natural-language way to ask the machine/fault data *"which machines have unresolved faults, and what are the codes?"*
-# MAGIC - **The field technicians' fault reports (Lab 2)** — the PDFs the techs write after a visit, turned into clean structured rows by Document Intelligence (`ai_parse_document` + `ai_extract`): which machine, which fault code, what happened.
-# MAGIC
-# MAGIC On his own, Marc would still have to read every field report, cross-check each store's revenue by hand,
-# MAGIC and decide store-by-store who to send a technician to first — every week, across twelve locations.
-
-# COMMAND ----------
-
-# MAGIC %md-sandbox
-# MAGIC <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;border:1px solid #EAD9BE;border-left:4px solid #C77D2A;border-radius:12px;background:#FBF4E9;padding:16px 18px;max-width:840px">
-# MAGIC   <div style="font:600 12px ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:#B45309;margin-bottom:4px">🤖 What Marc's custom agent is for</div>
-# MAGIC   <div style="font-size:15px;line-height:1.55;color:#3a2f22">It does that legwork for him. It reads the field reports through Sara's Genie to find machines with unresolved faults, weighs each fault against the store's <b>revenue at risk</b>, and produces a <b>dispatch plan</b> — a ranked shortlist of which machines to service this week, each with a draft message to that store's manager. Marc reviews the plan and <b>approves</b> the ones worth acting on; only then does the agent raise the actual service order. <b>The manager keeps the judgement; the agent does the legwork.</b></div>
-# MAGIC </div>
+# MAGIC - **Scaffold** a LangGraph agent project with the `agentbricks` CLI and run it locally.
+# MAGIC - **Deploy** it as a Databricks app and prove that a paused approval survives a restart.
+# MAGIC - Use **managed sessions** to keep each conversation's state, and **fork** a session for a what-if.
+# MAGIC - Use **managed memory** so a rule Marc asks the agent to remember applies in a brand-new chat.
+# MAGIC - Run the **memory pipeline** over a past chat, so it writes a preference Marc stated in passing, and read the **memory history** that shows who wrote each memory.
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC That last part — *the agent takes an action, but only after a human approves* — is what makes this a
-# MAGIC **custom agent**: it doesn't just surface an answer, it carries the workflow through to a real
-# MAGIC write-back and waits for Marc's go-ahead before it acts.
-
-# COMMAND ----------
-
-# MAGIC %md
-# MAGIC ### What the dispatch plan is
+# MAGIC ### Key concepts
 # MAGIC
-# MAGIC The plan is the output of an explicit **LangGraph** pipeline — control flow you can read, node by node:
-
-# COMMAND ----------
-
-# MAGIC %md-sandbox
-# MAGIC <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:920px">
-# MAGIC   <div style="display:flex;flex-wrap:wrap;align-items:stretch;gap:10px">
-# MAGIC     <div style="flex:1;min-width:150px;border:1px solid #E3D6C2;border-top:3px solid #64748B;border-radius:12px;padding:13px 15px;background:#fff">
-# MAGIC       <div style="font:600 14px ui-monospace,monospace;color:#334155">assess</div>
-# MAGIC       <div style="font-size:12.5px;color:#6b7280;margin-top:4px">the Genies: which machines have unresolved faults, and each store's revenue</div>
-# MAGIC     </div>
-# MAGIC     <div style="align-self:center;font-size:22px;color:#C77D2A;font-weight:700">→</div>
-# MAGIC     <div style="flex:1;min-width:150px;border:1px solid #E3D6C2;border-top:3px solid #64748B;border-radius:12px;padding:13px 15px;background:#fff">
-# MAGIC       <div style="font:600 14px ui-monospace,monospace;color:#334155">score</div>
-# MAGIC       <div style="font-size:12.5px;color:#6b7280;margin-top:4px">plain Python: priority = 4·faults + revenue_at_risk/1000, then draft messages</div>
-# MAGIC     </div>
-# MAGIC     <div style="align-self:center;font-size:22px;color:#C77D2A;font-weight:700">→</div>
-# MAGIC     <div style="flex:1;min-width:150px;border:1px solid #EAD9BE;border-top:3px solid #C77D2A;border-radius:12px;padding:13px 15px;background:#FBF4E9">
-# MAGIC       <div style="font:600 14px ui-monospace,monospace;color:#B45309">approval_gate</div>
-# MAGIC       <div style="font-size:12.5px;color:#8a6a3c;margin-top:4px">LangGraph <b>interrupt</b> — PAUSES here until Marc approves a machine</div>
-# MAGIC     </div>
-# MAGIC     <div style="align-self:center;font-size:22px;color:#2F9E68;font-weight:700">⇄</div>
-# MAGIC     <div style="flex:1;min-width:150px;border:1px solid #CBEAD8;border-top:3px solid #2F9E68;border-radius:12px;padding:13px 15px;background:#F0FAF4">
-# MAGIC       <div style="font:600 14px ui-monospace,monospace;color:#2F7A54">execute</div>
-# MAGIC       <div style="font-size:12.5px;color:#5b7a68;margin-top:4px">create_service_order() — runs only after Marc approves</div>
-# MAGIC     </div>
-# MAGIC   </div>
-# MAGIC </div>
-
-# COMMAND ----------
-
-# MAGIC %md
-# MAGIC In the chat, the agent returns the result as a **ranked plan**: for each machine, its location, the
-# MAGIC fault count and code, the revenue at risk, the priority score, and the **draft message** to that
-# MAGIC store's manager. **The plan writes nothing.** It is a recommendation until Marc approves a specific
-# MAGIC machine — which he does by simply replying **"approve CBM-003"**. (The in-progress plan is remembered
-# MAGIC *per signed-in user*, so approve works as long as a plan is in progress for you — the point you'll
-# MAGIC test in Task 3.)
-# MAGIC
-# MAGIC > 📝 &nbsp;**Note** — This app is built directly on the official
-# MAGIC > [`agent-langgraph`](https://github.com/databricks/app-templates/tree/main/agent-langgraph) template —
-# MAGIC > same `agent_server/` layout, same MLflow `ResponsesAgent` handlers, same built-in chat UI. **The only
-# MAGIC > thing we changed is the agent itself:** instead of the template's generic tool-calling loop, it runs
-# MAGIC > the explicit LangGraph pipeline above, with the approval gate. So what you learn here is the real
-# MAGIC > template, not a bespoke fork.
-
-# COMMAND ----------
-
-# DBTITLE 1,Cell 9
-# MAGIC %md
-# MAGIC ### Task 1 — Create the app in the UI
-# MAGIC
-# MAGIC A custom agent is just an app you deploy on Databricks. Let's stand this one up first.
-# MAGIC
-# MAGIC **1.** **Get the code into your workspace** (if it isn't already): sidebar → **Workspace → Create →
-# MAGIC Git folder**, paste this repo's URL, **Create**. The app lives in the `app/` folder (that's where
-# MAGIC `app.yaml` is).
-# MAGIC
-# MAGIC **2.** **Create the app**: **Compute → Apps → Create app → Custom**, name it `marc-dispatch-agent-<your name>` (e.g. `marc-dispatch-agent-sara`),
-# MAGIC **Create**.
-# MAGIC
-
-# COMMAND ----------
-
-# MAGIC %md
-# MAGIC <img src="../artifacts/Lab%203/lab_3_task_1_create_custom_app.png" width="680" style="border-radius:8px" alt="Create a custom app from the Apps UI">
-
-# COMMAND ----------
-
-# DBTITLE 1,Cell 11
-# MAGIC %md
-# MAGIC
-# MAGIC **3.** **Deploy it**: open the app → **Deploy** → set the source path to the `app/` folder →
-# MAGIC **Deploy**, and wait for **Running**.
-# MAGIC
-# MAGIC The app ships in **sample-data mode**, so it deploys with **no resources to attach**.
-# MAGIC
-# MAGIC > ⚠️ &nbsp;**Give it a minute.** The app may show **Running** before it's fully ready to
-# MAGIC > serve requests. If the URL returns an error right after deploy, wait 1–2 minutes and
-# MAGIC > refresh — the backend is still starting up.
-# MAGIC
-# MAGIC Open the app URL and try it — it's a chat cockpit:
-
-# COMMAND ----------
-
-# MAGIC %md
-# MAGIC | You say… | The agent… |
+# MAGIC | Term | What it means here |
 # MAGIC |---|---|
-# MAGIC | **"Build my dispatch plan"** | ranks this week's machines and returns the plan |
-# MAGIC | **"Why is CBM-003 ranked first?"** | explains the score from its own formula |
-# MAGIC | **"Approve CBM-003"** | runs the gated `create_service_order` write-back |
-# MAGIC
-# MAGIC Reply **"approve CBM-003"** and the agent raises the order — but only *after* your approval.
+# MAGIC | **Agent Bricks CLI** (`agentbricks`) | The command-line tool that scaffolds, runs, deploys and inspects an agent. It is separate from the `databricks` CLI. |
+# MAGIC | **Agent Runtime** | Hosts your agent as a Databricks app and handles each request, including streaming and recovery. |
+# MAGIC | **Session** | One conversation (one chat). The session store keeps its transcript and the agent's paused state. |
+# MAGIC | **Session store** | The managed store that holds sessions. It is what lets a paused approval survive a restart. |
+# MAGIC | **Fork (what-if)** | A copy of a chat, made by the agent, that you can change without touching the original. |
+# MAGIC | **Memory** | Facts about a person that carry across chats. Each memory belongs to one actor (here, Marc). |
+# MAGIC | **Memory pipeline** | A job that reads past chats and writes memories from what was said in them. Its writes are marked as written by the pipeline. |
+# MAGIC | **Memory history** | The log of who wrote each memory (the agent or the pipeline), when, and the request or pipeline run behind it. |
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ### Task 2 — Find where the control flow is defined
+# MAGIC ### Introduction
 # MAGIC
-# MAGIC On the app's page, click **View source** to open its code, then open **`agent_server/dispatch.py`** —
-# MAGIC this is the agent's brain.
+# MAGIC Labs 1 and 2 gave Marc the signal: the Maintenance Genie you built in Lab 1 answers *which machines have
+# MAGIC unresolved faults*, and Lab 2 turned the technicians' PDF reports into rows. What Marc still lacks is a
+# MAGIC **decision**: rank the machines by what they cost him, draft a message to each store manager, and raise a
+# MAGIC service order only after he approves it.
 # MAGIC
+# MAGIC The dispatch planner is an explicit **LangGraph** pipeline you can read node by node:
+# MAGIC
+# MAGIC `assess → score → approval_gate ⇄ execute`
+# MAGIC
+# MAGIC The `approval_gate` **pauses** the graph until Marc replies "approve CBM-003". Nothing is written before that.
+# MAGIC
+# MAGIC > 📝 &nbsp;**Sample data.** The agent runs on Sunny Bay sample data that mirrors what the Lab 1 Genie agents
+# MAGIC > return, so this lab needs no Genie spaces, catalog or SQL warehouse. The service order it raises is a
+# MAGIC > dry-run that writes nothing to your tables. Lab 4 governs the model and tool services an agent like this uses.
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC <img src="../artifacts/Lab%203/lab_3_task_2_view_source_code.png" width="680" style="border-radius:8px" alt="View source on the app page">
+# MAGIC > ⚠️ &nbsp;**Before you start**
+# MAGIC > - **Agent Bricks CLI is in Beta.** This lab was verified with **`databricks-agentbricks` 0.11.0**. Install that exact version.
+# MAGIC > - **Preview features.** Managed sessions and managed memory need the *Agent Memory Sessions* preview on your workspace. If the commands in Steps 2 to 5 fail with a "preview" or "not enabled" error, stop and tell your facilitator.
+# MAGIC > - **Your own copy.** Each participant deploys a separate app, named `marc-<firstname>` (lowercase, no spaces, 12 characters or fewer after `marc-`). The app is `agent-bricks-marc-<firstname>` and must not collide with anyone else's.
+# MAGIC > - **Standard workspace.** Free Edition is not needed for this lab.
+# MAGIC > - **Terminal.** The commands below run in a terminal on your laptop with the Databricks CLI signed in. A laptop is the path verified for this lab.
+# MAGIC > - **Put `--profile` before the command.** Every `agentbricks` command in this lab takes your profile before the subcommand, for example `agentbricks --profile <your-profile> deploy --source .`. The CLI's own "Next steps" hints leave `--profile` out, so add it yourself.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ### Step 1: Scaffold the agent and run it locally
+# MAGIC
+# MAGIC The Agent Bricks CLI creates a ready-to-run project. You then copy Marc's dispatch code into it.
+# MAGIC
+# MAGIC **1.** Install the CLI (pinned version):
+# MAGIC ```bash
+# MAGIC uv tool install databricks-agentbricks==0.11.0
+# MAGIC agentbricks --version
+# MAGIC ```
+# MAGIC
+# MAGIC **2.** Sign in with your workspace profile if you have not already: `databricks auth login --profile <your-profile>`.
+# MAGIC
+# MAGIC **3.** Create your project. Replace `<firstname>` and `<your-profile>`:
+# MAGIC ```bash
+# MAGIC agentbricks --profile <your-profile> init --name marc-<firstname> marc-<firstname>-agent
+# MAGIC cd marc-<firstname>-agent
+# MAGIC ```
+# MAGIC `init` also writes your profile into a local `.env`, so the project knows which workspace to call.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC <img src="../artifacts/Lab%203/lab_3_step1_init_output.png" width="680" style="border-radius:8px" alt="agentbricks init output: the scaffolded project summary and the project folder listing">
 
 # COMMAND ----------
 
 # MAGIC %md
 # MAGIC
-# MAGIC Two things to spot:
+# MAGIC **4.** Copy Marc's dispatch code into the project. This replaces the template's generic agent with the graph,
+# MAGIC the memory and session wiring, and the offline tests. It does **not** copy `agent.toml` or `.env`, and
+# MAGIC `app.yaml` holds no workspace values, so your stores, trace experiment and deployment name stay the ones `init` created:
+# MAGIC ```bash
+# MAGIC cp -R ../lab3-agent/agent ../lab3-agent/runtime ../lab3-agent/scripts ../lab3-agent/tests ../lab3-agent/app.yaml ../lab3-agent/pyproject.toml .
+# MAGIC ```
 # MAGIC
-# MAGIC **1.** **`build_graph()`** — the four nodes and edges *are* the control flow:
-# MAGIC `assess → score → approval_gate ⇄ execute`. The `approval_gate` node calls `interrupt(...)`, which
-# MAGIC pauses the graph until your "approve" resumes it.
+# MAGIC > 📝 &nbsp;Run this from the `marc-<firstname>-agent` folder, with the `lab3-agent` folder from this repo beside it.
+# MAGIC > If your Git folder lives somewhere else, change the `../lab3-agent` path.
 # MAGIC
-# MAGIC **2.** **`build_checkpointer()`** — this is the agent's **short-term memory**: where the in-progress
-# MAGIC plan and the pending approval are stored between your messages. Right now it's `MemorySaver()` —
-# MAGIC **in-memory**, so if the app restarts, the plan and pending approval are **gone**. That's what you'll
-# MAGIC fix in Task 3.
+# MAGIC **5.** Open `agent/dispatch.py` and find the four nodes and the edges between them. This is the control flow you
+# MAGIC will test and deploy. The `approval_gate` node calls `interrupt()`, which pauses the graph.
 # MAGIC
-# MAGIC > ⚠️ &nbsp;**Prove it forgets first (do this before Task 3)** — ask **"Build my dispatch plan"**, then
-# MAGIC > **restart the app** from its page. When it's back, reply **"approve CBM-003"** — it answers *"build a
-# MAGIC > plan first"*, because in-memory state was wiped on restart. (Use a **restart**, not a new chat —
-# MAGIC > memory is keyed to you, so it survives across chats within a run; only a restart clears
-# MAGIC > `MemorySaver`.) After Task 3 wires Lakebase, you'll repeat this and it will remember.
+# MAGIC **6.** Install the project's packages. The first time takes about 2 minutes:
+# MAGIC ```bash
+# MAGIC uv sync
+# MAGIC ```
+# MAGIC
+# MAGIC **7.** Start the agent locally, and wait for the ready line `✔ Agent is running`:
+# MAGIC ```bash
+# MAGIC agentbricks --profile <your-profile> dev --no-prepare-environment
+# MAGIC ```
+# MAGIC Open **http://localhost:8000** and try:
+# MAGIC ```
+# MAGIC Build my dispatch plan
+# MAGIC ```
+# MAGIC ```
+# MAGIC approve CBM-003
+# MAGIC ```
+# MAGIC Stop the server with `Ctrl+C` when you are done.
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ### Task 3 — Add short-term memory with Lakebase, using Genie Code
-# MAGIC
-# MAGIC You'll add durable short-term memory backed by **Lakebase** (Databricks' managed Postgres). You won't
-# MAGIC write any code — **Genie Code** (the in-product assistant) follows the skill: it wires the code and
-# MAGIC **suggests a Lakebase project name for you**. You then create that project in the UI, attach it to the
-# MAGIC app, and redeploy.
-# MAGIC
-# MAGIC Do the steps **in order** — create the project and attach it **before** you redeploy, because the app
-# MAGIC connects to Lakebase the moment it starts.
+# MAGIC <img src="../artifacts/Lab%203/lab_3_step1_dev_ready.png" width="680" style="border-radius:8px" alt="agentbricks dev output with the ready line Agent is running at http://localhost:8000">
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC #### Step 1 — Wire the checkpointer with Genie Code
 # MAGIC
-# MAGIC Open the app's code in the workspace editor, open **Genie Code**, and write this short prompt. Where
-# MAGIC the skill is named, type **`@`** and pick **`add-lakebase-short-term-memory`** from the **Skills** menu
-# MAGIC that pops up — selecting it attaches the skill so Genie Code follows it (without it, it may not find the skill):
+# MAGIC > 💡 &nbsp;**TIP (this network): `--no-prepare-environment`.** On the network this lab was verified on, the package mirror
+# MAGIC > does not have `gradio==4.44.0`, so `agentbricks dev` cannot build its own environment. That is why step 6 runs `uv sync`
+# MAGIC > first and step 7 reuses it. Always run `uv sync` before `dev --no-prepare-environment` on a new project: until
+# MAGIC > the packages are installed, the chat page returns an HTTP 500 error for a couple of minutes. If `dev` builds fine
+# MAGIC > on your network without the flag, you can drop it, but keep `uv sync`.
 # MAGIC
-# MAGIC > *"Run the `@add-lakebase-short-term-memory` skill."*
-# MAGIC
+# MAGIC > 📝 &nbsp;**What local means.** `agentbricks dev` runs on your laptop. The conversation and the paused plan are
+# MAGIC > kept in memory only, and managed memory is off. You will see that difference in Step 2.
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC <img src="../artifacts/Lab%203/lab_3_task_3_step_1_genie_code_skill.png" width="380" style="border-radius:8px" alt="Genie Code with the skill folder attached via @">
-
-# COMMAND ----------
-
-# DBTITLE 1,Cell 19
-# MAGIC %md
+# MAGIC ### Step 2: Turn on sign-in, deploy it, and prove an approval survives a restart
 # MAGIC
-# MAGIC Genie Code loads the **`add-lakebase-short-term-memory`** skill and follows it: it points `app.yaml`
-# MAGIC at **your own** autoscaling Lakebase project and wires the Lakebase checkpointer into
-# MAGIC **`start_server.py`** (connecting by `project`/`branch`). It does **not** touch the graph or the
-# MAGIC approval gate.
+# MAGIC **1.** Turn on sign-in for the app. Open `agent.toml` and add these two lines at the end of the file:
+# MAGIC ```toml
+# MAGIC [auth.user]
+# MAGIC required = true
+# MAGIC ```
+# MAGIC This tells Databricks to check who is calling the app on every request. The agent then uses your verified email as
+# MAGIC your actor, so your memory and chats belong to you. A chat message cannot change that. Without these lines, a deployed
+# MAGIC agent refuses to answer rather than guess whose memory to use.
 # MAGIC
-# MAGIC The skill also **removes `AGENT_DRY_RUN`** from `app.yaml` — that flag kept the app in sample-data
-# MAGIC mode and skipped Lakebase entirely. With your own project wired in, dry-run must be off.
+# MAGIC > 📝 &nbsp;**One-time consent screen.** The first time you open the app in your browser, Databricks shows a consent
+# MAGIC > screen that asks you to allow the app to use your sign-in. Read it, then click **Allow**. You see it once for this app.
+# MAGIC >
+# MAGIC > 📝 &nbsp;If you have already allowed Databricks Apps in this workspace, Databricks may skip this screen, and the app opens straight away.
 # MAGIC
-# MAGIC Creating a Lakebase project from the CLI is blocked in the workshop, so the skill can't create it for
-# MAGIC you — instead it **suggests a project name** (e.g. `lakebase-<your-username>`). **Note that name** — you
-# MAGIC create the project with it next, and pick it again when you attach the resource.
+# MAGIC **2.** Send the agent's traces to Unity Catalog. A trace is the record of one chat: each step the agent ran, with its
+# MAGIC inputs and outputs. Storing traces in a schema you own lets you read the span tree (see the **Observability & Feedback**
+# MAGIC deep dive). Use the catalog from Lab 0 (default `sunny_bay_roastery`) as `<catalog>`, and create your own schema in it:
+# MAGIC ```sql
+# MAGIC CREATE SCHEMA IF NOT EXISTS <catalog>.marc_<firstname>_traces;
+# MAGIC ```
 # MAGIC
-# MAGIC > ⚠️ &nbsp;**Verify after the skill runs.** Open `app.yaml` and confirm: `AGENT_DRY_RUN` is
-# MAGIC > removed (or commented out), and `LAKEBASE_AUTOSCALING_PROJECT` is set to the project
-# MAGIC > name the skill suggested. If either is wrong, fix it by hand before redeploying.
-
-# COMMAND ----------
-
-# MAGIC %md
-# MAGIC #### Step 1b — Create the Lakebase project the skill named *(in the UI)*
+# MAGIC > ⚠️ &nbsp;**Your catalog needs writable storage.** Test it first, then drop the test table:
+# MAGIC > `CREATE TABLE <catalog>.marc_<firstname>_traces.write_test AS SELECT 1 AS ok;` and then
+# MAGIC > `DROP TABLE <catalog>.marc_<firstname>_traces.write_test;`. If the create fails with
+# MAGIC > `403 Forbidden error from cloud storage provider`, tell your facilitator before you go on.
 # MAGIC
-# MAGIC Switch to the **Lakebase** experience (product switcher, top-right of the top bar), then
-# MAGIC **Projects → New project**. Set **Display name** to the exact name the skill gave you
-# MAGIC (e.g. `lakebase-<your-username>`), leave **Postgres 17** and the defaults, and click **Create**. It
-# MAGIC provisions a `production` branch and a `databricks_postgres` database — all the app needs.
-
-# COMMAND ----------
-
-# MAGIC %md
-# MAGIC <img src="../artifacts/Lab%203/lab_3_task_3_create_lakebase_project.png" width="720" style="border-radius:8px" alt="Lakebase Create project dialog — Display name set to the project name the skill suggested">
-
-# COMMAND ----------
-
-# DBTITLE 1,Step 2 — Attach Lakebase
-# MAGIC %md
-# MAGIC #### Step 2 — Attach the Lakebase instance to the app *(before redeploying)*
+# MAGIC Then create the trace experiment and bind it to your agent. Run both in your project folder:
+# MAGIC ```bash
+# MAGIC uv run python scripts/create_trace_experiment.py --catalog <catalog> --schema marc_<firstname>_traces --name /Shared/agentbricks_traces/marc-<firstname>-uc --profile <your-profile>
+# MAGIC agentbricks --profile <your-profile> tracing bind --experiment-name /Shared/agentbricks_traces/marc-<firstname>-uc
+# MAGIC ```
 # MAGIC
-# MAGIC On the app's page → **Edit → App resources → Add resource**:
+# MAGIC > 📝 &nbsp;**Use a new experiment name.** Unity Catalog links only to an experiment that has no traces yet, so do not
+# MAGIC > reuse the experiment that `init` named in `agent.toml`. `tracing bind` writes your new name into `agent.toml`.
 # MAGIC
-# MAGIC **1.** Under **Type**, select **Database** (this is the Lakebase resource type).
-# MAGIC
-# MAGIC **2.** In the dropdown that appears underneath, pick **your own project** (the one the skill set up in Step 1).
-# MAGIC
-# MAGIC **3.** Set the permission to **`CAN_CONNECT_AND_CREATE`** → **Save**.
-# MAGIC
-# MAGIC <img src="../artifacts/Lab%203/lakebase.png" width="620" style="border-radius:8px" alt="Add resource dialog: Type = Database, pick sunny-bay-roastery-lakebase, permission CAN_CONNECT_AND_CREATE">
-# MAGIC
+# MAGIC **3.** Deploy the agent to Databricks Apps. The first deploy takes about 3 to 5 minutes:
+# MAGIC ```bash
+# MAGIC agentbricks --profile <your-profile> deploy --source .
+# MAGIC ```
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC <img src="../artifacts/Lab%203/lab_3_task_3_step_2_add_lakebase.png" width="680" style="border-radius:8px" alt="Attach the Lakebase instance as an app resource">
-
-# COMMAND ----------
-
-# DBTITLE 1,Cell 24
-# MAGIC %md
-# MAGIC
-# MAGIC This grants the app's **service principal** access to the database — the one thing the code change
-# MAGIC can't do for you.
-# MAGIC
-# MAGIC > ⚠️ &nbsp;**Important**
-# MAGIC > - **Attach before you redeploy.** The app opens a Lakebase connection at startup, so the resource has to be attached first. If you redeploy without it, the app **crashes on startup** (`App crashed` on the app page).
-# MAGIC > - **The permission must be `CAN_CONNECT_AND_CREATE`, not `CAN_CONNECT`.** On first start the app creates its own `agent_memory` schema and the checkpoint tables inside it. With only `CAN_CONNECT` it can't create the schema and crashes with *`permission denied for schema public`*.
-# MAGIC > - **Use your OWN Lakebase project.** If two apps share the same project, the second app
-# MAGIC >   crashes because the first app's service principal owns the `drizzle`, `ai_chatbot`, and
-# MAGIC >   `agent_memory` schemas. Creating your own project (Step 1b) avoids this entirely.
-# MAGIC
-# MAGIC > 📝 &nbsp;**Facilitator note — shared-project setup.** If the pre-deployed `marc-dispatch-agent`
-# MAGIC > and a demo app share the same Lakebase project, you must grant the demo app's SP access to
-# MAGIC > the existing schemas. Get the SP client ID from `apps get <name> --output JSON`
-# MAGIC > (`service_principal_client_id`), then run `GRANT ALL ON SCHEMA drizzle / ai_chatbot /
-# MAGIC > agent_memory TO "<sp-client-id>"` (plus tables and sequences) in the Lakebase SQL Editor.
-# MAGIC > The `add-lakebase-short-term-memory` skill has the full SQL under "If it still crashes."
+# MAGIC <img src="../artifacts/Lab%203/lab_3_step2_deploy_output.png" width="680" style="border-radius:8px" alt="agentbricks deploy output: the app URL, the memory and session stores, and the access grants">
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC #### Step 3 — Redeploy from the UI
 # MAGIC
-# MAGIC On the app's page click **Deploy** to re-sync your edited code, and wait for **Running**. (If it shows
-# MAGIC **Crashed**, re-check step 2 — the resource attach and the `CAN_CONNECT_AND_CREATE` permission are the
-# MAGIC usual cause.)
+# MAGIC **4.** Give the app access to your trace schema. Find the app's service principal ID, then run two grants in a SQL editor.
+# MAGIC The deploy already gave the app write access to the four trace tables. These two grants let it reach the catalog and schema:
+# MAGIC ```bash
+# MAGIC databricks apps get agent-bricks-marc-<firstname> --profile <your-profile>
+# MAGIC ```
+# MAGIC Copy the value of `service_principal_client_id` from the output, then run:
+# MAGIC ```sql
+# MAGIC GRANT USE CATALOG ON CATALOG <catalog> TO `<service-principal-client-id>`;
+# MAGIC GRANT USE SCHEMA ON SCHEMA <catalog>.marc_<firstname>_traces TO `<service-principal-client-id>`;
+# MAGIC ```
+# MAGIC The output lists your app URL, your memory store, your session store, and the trace experiment. The CLI creates
+# MAGIC those stores for you. Their names are in `agent.toml`: run `grep -A1 "session_store" agent.toml` to see yours.
+# MAGIC You do not create a Lakebase project.
+# MAGIC
+# MAGIC **5.** Open the app URL. If the consent screen appears, click **Allow**. Start a new chat and send **`Build my dispatch plan`**.
+# MAGIC Marc's plan appears, with CBM-003 at the top and the message *needs approval*. The app takes your identity from your
+# MAGIC sign-in, not from anything in the chat, so your memory and chats are kept under your email.
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC #### Step 4 — Prove the memory is durable
-# MAGIC
-# MAGIC Ask **"Build my dispatch plan"**, then **restart the app** from its page. When it's back, reply
-# MAGIC **"approve CBM-003"** — it **still creates the order**, because your in-progress plan was restored from
-# MAGIC **Lakebase** (the agent keys the memory to *you*, so it survives the restart).
-# MAGIC
-# MAGIC > Contrast with Task 2: before Lakebase, a restart wiped the plan and the agent answered *"build a plan
-# MAGIC > first."* That gap is what you just closed.
-# MAGIC
-# MAGIC Want to see the memory do more than survive? After the restart, ask **"Build my dispatch plan"** again:
-# MAGIC CBM-003 now shows **✅ service order already raised** and drops off the approval list — the agent
-# MAGIC remembers it already acted, straight from Lakebase, and won't double-book it.
+# MAGIC <img src="../artifacts/Lab%203/lab_3_step2_plan_needs_approval.png" width="680" style="border-radius:8px" alt="Marc's dispatch plan in the deployed app, with CBM-003 at the top marked needs approval">
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC #### Step 5 — See it recorded in Lakebase
 # MAGIC
-# MAGIC Switch to the **Lakebase** experience from the **product switcher** (the menu on the **right side of
-# MAGIC the top bar** — Lakebase is a separate experience, not under *Compute*), then open **Projects
-# MAGIC → your own project**. In the Lakebase view, click **SQL Editor** in the left nav, make
-# MAGIC sure the database dropdown shows **`databricks_postgres`**, then run the query below (it reads the
-# MAGIC checkpoint table the app created in the `agent_memory` schema):
+# MAGIC **6.** Restart the app from the CLI, and wait for it to come back:
+# MAGIC ```bash
+# MAGIC agentbricks --profile <your-profile> deployments stop agent-bricks-marc-<firstname> -y
+# MAGIC agentbricks --profile <your-profile> deployments start agent-bricks-marc-<firstname>
+# MAGIC agentbricks --profile <your-profile> deployments wait agent-bricks-marc-<firstname>
+# MAGIC ```
+# MAGIC
+# MAGIC > 💡 &nbsp;**TIP.** `wait` can return a little before the app is ready. If the chat or the next command returns
+# MAGIC > `HTTP 503 Databricks App Not Available`, wait a minute and check that `agentbricks --profile <your-profile> deployments get agent-bricks-marc-<firstname>`
+# MAGIC > shows **Running**. Then try again.
+# MAGIC
+# MAGIC **7.** Go back to **the same chat** and send **`approve CBM-003`**. The service order is raised
+# MAGIC (`SO-DRYRUN-CBM-003` in sample mode). The plan survived the restart.
 
 # COMMAND ----------
 
-# MAGIC %sql
-# MAGIC -- Run this in Lakebase's built-in SQL Editor (database: databricks_postgres)
-# MAGIC SELECT thread_id, checkpoint_id, type
-# MAGIC FROM agent_memory.checkpoints
-# MAGIC ORDER BY checkpoint_id DESC
-# MAGIC LIMIT 10;
-
-# COMMAND ----------
-
-# DBTITLE 1,Cell 27
 # MAGIC %md
-# MAGIC Those rows **are** the agent's memory — a checkpoint per step of your conversation, written straight to
-# MAGIC governed Postgres. That's your direct proof it's being recorded.
-# MAGIC
-# MAGIC > 📝 &nbsp;**Note** — That's the whole point: **durable agent memory on governed Postgres you didn't have
-# MAGIC > to run.** The pattern is short-term (thread-scoped) memory — the same one the
-# MAGIC > [`agent-langgraph-advanced`](https://github.com/databricks/app-templates/tree/main/agent-langgraph-advanced)
-# MAGIC > template ships.
-# MAGIC
-# MAGIC > 📝 &nbsp;**Note** — Observing the agent with **MLflow traces** and hardening it with a **Review App** is
-# MAGIC > its own topic — see the **Deep Dive: Observability & Feedback**.
+# MAGIC <img src="../artifacts/Lab%203/lab_3_step2_approve_after_restart.png" width="680" style="border-radius:8px" alt="The same chat after the restart: approve CBM-003 raises the service order SO-DRYRUN-CBM-003">
 
 # COMMAND ----------
 
-# DBTITLE 1,Cell 28
+# MAGIC %md
+# MAGIC
+# MAGIC > ⚠️ &nbsp;**Use the same chat.** The plan belongs to one conversation. A new chat starts with no plan, and the agent
+# MAGIC > says so. Step 3 uses a new chat on purpose.
+# MAGIC
+# MAGIC **What we verified about why it survived.** We ran the same test twice on the same code:
+# MAGIC
+# MAGIC | Build | Session store bound? | Result after restart |
+# MAGIC |---|---|---|
+# MAGIC | Your deploy from this step (with the `[auth.user]` lines from task 1) | **Yes** | `approve CBM-003` creates the order |
+# MAGIC | The same code with the session store unbound | **No** | "I don't have a dispatch plan in progress for this chat" |
+# MAGIC
+# MAGIC So the paused plan is kept by the **session store**. The Agent Runtime records each request, but it does not keep
+# MAGIC the paused graph on its own. This is the key takeaway of Step 2.
+# MAGIC
+# MAGIC > 🛠️ &nbsp;**Facilitator note (open question).** We confirmed this with one restart per build. We did not test a
+# MAGIC > restart with a crash in the middle of a write. Do not claim more than this table shows.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ### Step 3: Managed sessions — plan in one chat, what-if in a copy
+# MAGIC
+# MAGIC Every chat is a managed **session** in your session store. A **what-if** is a copy of your chat that the agent
+# MAGIC makes for you. You can change the copy without touching the plan you are working on.
+# MAGIC
+# MAGIC **1.** Start a **new** chat. Do not use the chat from Step 2, because you already approved CBM-003 there. Send
+# MAGIC **`Build my dispatch plan`**. Read the plan, but **do not approve or reject anything** in this chat yet.
+# MAGIC
+# MAGIC **2.** In the **same** chat, send:
+# MAGIC ```
+# MAGIC What if we leave out Mission? Keep my original plan.
+# MAGIC ```
+# MAGIC The agent copies this chat into a new session, plans the what-if in the copy, and replies with the copy's name,
+# MAGIC such as `what-if-1a2b3c4d`. Your original chat does not change.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC <img src="../artifacts/Lab%203/lab_3_step3_whatif_reply.png" width="680" style="border-radius:8px" alt="The agent's reply to the what-if request, naming the copy what-if-462f03a5">
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC
+# MAGIC **3.** In the app, open the **Sessions** card and click the what-if's name (`what-if-…`). In that chat, send
+# MAGIC **`approve CBM-003`**. The agent refuses: CBM-003 is *left out by your what-if*. The copy's plan does not include Mission.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC <img src="../artifacts/Lab%203/lab_3_step3_sessions_whatif.png" width="680" style="border-radius:8px" alt="The Sessions card in the app, with the what-if session listed by its what-if name">
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC
+# MAGIC **4.** Back in the **original** chat, send **`Build my dispatch plan`** again. CBM-003 is still *needs approval*.
+# MAGIC The original is untouched.
+# MAGIC
+# MAGIC > 📝 &nbsp;**Ask for a what-if in words, not a plan.** "What if … Keep my original plan" makes a copy. A plain
+# MAGIC > "Plan without Mission" changes the plan in the chat you send it in, because every plan request sets that chat's
+# MAGIC > exclusions. Use "What if" when you want to keep the original.
+# MAGIC
+# MAGIC > 🛠️ &nbsp;**Facilitator note.** We checked the copy through the app's own session calls (list, open, and history),
+# MAGIC > signed in as the participant. We also checked the Sessions card in a browser on the demo deployment. The Sessions card also lists the
+# MAGIC > runtime's internal IDs for the original chats. Opening one of those does not continue that chat, so participants
+# MAGIC > should open only the `what-if-…` entry.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ### Step 4: Managed memory — a rule Marc asks for applies in a new chat
+# MAGIC
+# MAGIC Sessions hold one conversation. **Memory** holds facts that should outlive it.
+# MAGIC
+# MAGIC **1.** In a new chat, ask the agent to remember the rule:
+# MAGIC ```
+# MAGIC Remember: Mission is closed Fridays, never dispatch there on Fridays
+# MAGIC ```
+# MAGIC The agent confirms and saves the rule to your memory store as its own entry, at
+# MAGIC `/rules/closed-days/mission-friday.md`. The agent is the writer, because you asked it to remember.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC <img src="../artifacts/Lab%203/lab_3_step4_rule_saved.png" width="680" style="border-radius:8px" alt="The agent confirms the rule and saves it to managed memory at /rules/closed-days/mission-friday.md">
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC
+# MAGIC **2.** Open a **brand-new** chat and send:
+# MAGIC ```
+# MAGIC Build my dispatch plan for Friday
+# MAGIC ```
+# MAGIC Mission is *skipped: closed on Friday (your rule)*, and the plan's **Rules applied from memory** line says why.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC <img src="../artifacts/Lab%203/lab_3_step4_friday_mission_skipped.png" width="680" style="border-radius:8px" alt="The Friday dispatch plan in a new chat, with Mission skipped and the rule listed under Rules applied from memory">
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC
+# MAGIC **3.** Ask for a different day, `Build my dispatch plan for Thursday`. Mission is back in the plan, because the
+# MAGIC rule only applies on Fridays.
+# MAGIC
+# MAGIC > 📝 &nbsp;**Where the scope comes from.** The memory belongs to the signed-in actor (your email). The agent
+# MAGIC > reads that value in its own code. The model never chooses whose memory it reads or writes.
+# MAGIC
+# MAGIC > ⚠️ &nbsp;This rule is stored against your actor (your verified email) in your memory store.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ### Step 5: Seed a past chat, then run the memory pipeline
+# MAGIC
+# MAGIC Step 4 saved a rule because Marc **asked** the agent to remember it, in that moment. This step is different. The
+# MAGIC memory pipeline runs **later and offline**, reads past chats, and writes what Marc **said**, with no "remember"
+# MAGIC instruction anywhere in the chat. The seeded chat plants exactly that: Marc mentions a dispatch preference in
+# MAGIC passing, and the agent does not save anything.
+# MAGIC
+# MAGIC **1.** Seed the past chat. Run this from **your own** `marc-<firstname>-agent` folder, with your email and profile:
+# MAGIC ```bash
+# MAGIC uv run python scripts/seed_marc_history.py --actor <your-email> --profile <your-profile>
+# MAGIC ```
+# MAGIC You should see `session 1/1: seed-stated-…`. The script refuses to run from any other folder, so it cannot
+# MAGIC write into another project's store. It writes into the session store named in your `agent.toml`.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC <img src="../artifacts/Lab%203/lab_3_step5_seed_output.png" width="680" style="border-radius:8px" alt="The seed script output: one session written to the session store">
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC
+# MAGIC **2.** Create a memory pipeline over your session store and memory store. It is manual, so it runs only when you start it.
+# MAGIC Replace the placeholders with your stores (both names are in `agent.toml`):
+# MAGIC ```bash
+# MAGIC agentbricks --profile <your-profile> memory pipeline create --memory-store <your-memory-store> --session-store <your-session-store> --model system.ai.claude-sonnet-5-5 --display-name marc-<firstname>-learning
+# MAGIC ```
+# MAGIC The command prints the pipeline's resource name, `memory-pipelines/<id>`. Use that name in the next commands.
+# MAGIC
+# MAGIC **3.** Start **one** run:
+# MAGIC ```bash
+# MAGIC agentbricks --profile <your-profile> memory pipeline run memory-pipelines/<id>
+# MAGIC ```
+# MAGIC It prints `State RUNNING` and the run's resource name, `memory-pipelines/<id>/runs/<run-id>`. Do not start a second
+# MAGIC run while one is going. The CLI refuses it.
+# MAGIC
+# MAGIC **4.** Check the run until it reports `State SUCCEEDED`. Run this command every few minutes:
+# MAGIC ```bash
+# MAGIC agentbricks --profile <your-profile> memory pipeline runs get memory-pipelines/<id>/runs/<run-id>
+# MAGIC ```
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC <img src="../artifacts/Lab%203/lab_3_step5_pipeline_succeeded.png" width="680" style="border-radius:8px" alt="The memory pipeline run report with State SUCCEEDED and one entry written">
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC
+# MAGIC **5.** See what Marc's memory now holds:
+# MAGIC ```bash
+# MAGIC agentbricks --profile <your-profile> memory entries list --store <your-memory-store> --actor-id <your-email>
+# MAGIC ```
+# MAGIC You should see a new entry, written by the pipeline, that records the E-07 pump-fault preference Marc mentioned in
+# MAGIC the seeded chat. The pipeline chooses the entry's path, so yours may differ from the example. In our run it was
+# MAGIC `/memories/preferences/dispatch-priorities.md`. The next dispatch plan shows it under **Preferences the memory pipeline learned from your chats**.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC <img src="../artifacts/Lab%203/lab_3_step5_learned_preferences.png" width="680" style="border-radius:8px" alt="The dispatch plan with the section Preferences the memory pipeline learned from your chats">
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC
+# MAGIC > 📝 &nbsp;**What the pipeline learns.** It learns what a person **says** in a chat. The seeded remark was not an
+# MAGIC > instruction to save anything, and the pipeline still picked it up. It does not infer a habit from approve and reject
+# MAGIC > clicks alone. Do not expect it to learn your clicks.
+# MAGIC
+# MAGIC > ⏱️ &nbsp;**Runs take time.** A run takes a few minutes, sometimes up to about 25. The CLI shows `RUNNING` the whole
+# MAGIC > time. Start the run, then do Step 6 once it reports `SUCCEEDED`.
+# MAGIC
+# MAGIC > 🛠️ &nbsp;**Facilitator note.** In our tests, chats with approve and reject decisions only produced no memories, and
+# MAGIC > steering instructions did not make the pipeline infer a habit. Only plain user and assistant transcripts are readable:
+# MAGIC > an agent checkpoint session is not. A run also reads every chat in the session store, including the Lab 3 chats
+# MAGIC > (Steps 2 to 4), so it may also tidy the rules you saved (see Step 6).
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ### Step 6: Memory history — who wrote what
+# MAGIC
+# MAGIC **1.** List every write to your memory store:
+# MAGIC ```bash
+# MAGIC agentbricks --profile <your-profile> memory changes list --store <your-memory-store>
+# MAGIC ```
+# MAGIC The **SOURCE** column says who wrote each change. You should see:
+# MAGIC - `AGENT` rows for the rules you asked the agent to remember in Step 4.
+# MAGIC - `DREAMER` rows for the pipeline's writes in Step 5. (`DREAMER` is the memory pipeline.)
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC <img src="../artifacts/Lab%203/lab_3_step6_memory_changes.png" width="680" style="border-radius:8px" alt="memory changes list output with AGENT rows for the rules and DREAMER rows for the pipeline writes">
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC
+# MAGIC The pipeline may also rewrite or merge the rules you saved. In our run it merged two rule entries into one file, which
+# MAGIC shows up as `DREAMER` rows that delete an entry. The rules still apply, because the agent reads rules wherever they sit under `/rules/`.
+# MAGIC
+# MAGIC **2.** Read one change in full. Use the change ID from a `DREAMER` row that has `+1` in the ENTRIES column (the new preference):
+# MAGIC ```bash
+# MAGIC agentbricks --profile <your-profile> memory changes get <change-id> --store <your-memory-store>
+# MAGIC ```
+# MAGIC The output shows the **Pipeline run** that wrote it, the entry path, and the pipeline's **Summary**, which quotes the chat.
+# MAGIC Then run the same command on an `AGENT` row. It shows **Source** `MANAGED_MEMORY_ENTRY_SOURCE_TYPE_AGENT`, the **Request** that wrote it, and the rule's **Description**.
+# MAGIC
+# MAGIC > 📝 &nbsp;**Why this matters.** Memory History is the handover to Tim's governance work in Lab 4. Every memory
+# MAGIC > Marc's agent relies on can be traced to the agent or the pipeline that wrote it, and to the request or run that did it.
+# MAGIC
+# MAGIC > ⚠️ &nbsp;**What the history does not show.** For an agent write, the **Session** field is empty. The managed memory API does
+# MAGIC > not record which chat a memory came from, so use the **Request** ID to trace an agent write.
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ### 🧪 Bonus (facilitator demo): Databricks Sandbox
+# MAGIC
+# MAGIC Not verified in this workspace. Facilitator demo only: the agent can run a what-if in a sandbox (for example,
+# MAGIC "only 3 technicians this week, re-plan"). It needs the *Databricks Sandbox* preview, which is not available on Free Edition.
+
+# COMMAND ----------
+
 # MAGIC %md
 # MAGIC ### 💡 Key takeaways
 # MAGIC
-# MAGIC - **A custom agent is just an app** you create and deploy from the Databricks Apps UI — stood up in minutes, not days.
-# MAGIC - **The control flow lives in code you can read** — an explicit pipeline with a human-in-the-loop approval gate before it acts.
-# MAGIC - **You extend the agent with Databricks capabilities, by prompting Genie Code** — you added durable **short-term memory on Lakebase** without writing the code yourself.
-# MAGIC - **AI-assisted from start to finish** — the app was scaffolded from a template, deployed from the UI, and extended with Genie Code. No boilerplate, no infrastructure to provision.
+# MAGIC - **The CLI turns a project into a running app.** `init`, `dev` and `deploy` take you from an empty folder to a URL.
+# MAGIC - **The paused plan lives in the session store.** An approval survived a restart with the store bound, and was lost without it.
+# MAGIC - **Each chat is a session, and a fork is a safe place to try a what-if.**
+# MAGIC - **Memory carries rules across chats,** scoped to the actor. When Marc asks the agent to remember a rule, the agent saves it.
+# MAGIC - **The pipeline learns from what people say in past chats,** and the memory history records who wrote each memory.
 
 # COMMAND ----------
 
-# DBTITLE 1,Cell 29
 # MAGIC %md
 # MAGIC ### What happens next?
 # MAGIC
-# MAGIC Marc has a custom agent — deployed as an app, with an explicit control flow, a human-in-the-loop
-# MAGIC approval gate, and durable memory on Lakebase. Sunny Bay's team is inspired and wants to build more
-# MAGIC agents. In the final lab you step into the platform team's shoes and use the **AI Gateway** to create
-# MAGIC **governed, reusable AI blocks** so every next use case inherits governance by default.
+# MAGIC Marc's agent now plans, pauses for approval, keeps a paused plan safe through restarts, and remembers how he
+# MAGIC works. Every memory it relies on has a visible writer. That memory history is the bridge to Lab 4. In Lab 4, Tim (Platform)
+# MAGIC governs the reusable AI blocks underneath: a governed model service, and a you.com MCP service whose sensitive actions
+# MAGIC need approval, with usage monitoring. Every next agent inherits that governance.
 # MAGIC
-# MAGIC ➡️ Continue to Lab 4 — Unity Gateway and Write-back
+# MAGIC ➡️ Continue to Lab 4 — Unity Gateway

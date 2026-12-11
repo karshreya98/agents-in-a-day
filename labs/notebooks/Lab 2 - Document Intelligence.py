@@ -56,7 +56,7 @@
 # MAGIC %md-sandbox
 # MAGIC <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;border:1px solid #EAD9BE;border-left:4px solid #C77D2A;border-radius:12px;background:#FBF4E9;padding:16px 18px;max-width:820px">
 # MAGIC   <div style="font:600 12px ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:#B45309;margin-bottom:4px">☕ Marc's situation</div>
-# MAGIC   <div style="font-size:15px;line-height:1.55;color:#3a2f22">CBM-003 at the Mission location has thrown a pressure fault three times in 18 days. Sara flagged it in Lab 1. To act across all 12 locations, Marc needs the technicians' PDF reports as structured, queryable data — surfaced in Sara's Maintenance Genie now, and feeding his dispatch agent in Lab 3.</div>
+# MAGIC   <div style="font-size:15px;line-height:1.55;color:#3a2f22">CBM-003 at the Mission location has thrown a pressure fault three times in 18 days. Sara flagged it in Lab 1. To act across all 12 locations, Marc needs the technicians' PDF reports as structured, queryable data — surfaced in Sara's Maintenance Genie now. Lab 3's dispatch agent runs on sample data shaped like what those Genie agents return.</div>
 # MAGIC </div>
 
 # COMMAND ----------
@@ -251,9 +251,8 @@
 # MAGIC What did the latest fault report for CBM-003 say, and what parts were recommended?
 # MAGIC ```
 # MAGIC
-# MAGIC > 📝 &nbsp;**Note** — Same Genie agent Sara already uses — it just got smarter. This is also the agent
-# MAGIC > Marc's custom agent calls in Lab 3, so wiring the reports in here means the agent
-# MAGIC > gets them for free.
+# MAGIC > 📝 &nbsp;**Note** — Same Genie agent Sara already uses — it just got smarter. Lab 3's agent runs on
+# MAGIC > sample data shaped like these answers, so connecting the live agent is a natural next step.
 
 # COMMAND ----------
 
@@ -263,14 +262,15 @@
 # MAGIC
 # MAGIC You now have the fault reports as a clean table. So what would Marc actually *do* with it? He'd
 # MAGIC rank the fleet: which machines to service this week, weighed against the revenue each store puts
-# MAGIC at risk. That ranked shortlist is a **dispatch plan** — and it's exactly what Marc's custom
-# MAGIC agent produces in Lab 3. Here you'll build it **once, by hand**, using a reusable **skill** —
-# MAGIC so Lab 3's agent stops feeling like magic and starts feeling like *this logic, deployed*.
+# MAGIC at risk. That ranked shortlist is a **dispatch plan**, the same kind of plan Marc's custom agent
+# MAGIC produces in Lab 3. Here you'll build it **once, by hand**, using a reusable **skill**, so the
+# MAGIC logic behind Lab 3's agent is something you have already seen.
 # MAGIC
 # MAGIC The workshop repo ships a **`dispatch-plan` skill** that encodes a scoring policy in the same
-# MAGIC spirit as Marc's Lab 3 agent — unresolved faults weighed against the revenue at risk (Lab 3
-# MAGIC tunes its own numbers in `app/agent_server/dispatch.py`). The Lab 0 setup job already
-# MAGIC **installed this skill into your Genie Code**, so you can pick it straight from the skills menu:
+# MAGIC spirit as Marc's Lab 3 agent: unresolved faults weighed against the revenue at risk. The numbers
+# MAGIC differ, though. Lab 3's agent has its own weights in `lab3-agent/agent/dispatch.py`, so the two
+# MAGIC rankings will not match exactly. The Lab 0 setup job already **installed this skill into your
+# MAGIC Genie Code**, so you can pick it straight from the skills menu:
 
 # COMMAND ----------
 
@@ -297,9 +297,9 @@
 # MAGIC (ask it to **show its SQL** if you want to confirm the ranking is deterministic, not guessed).
 # MAGIC
 # MAGIC > ⚠️ &nbsp;**Important** — **This analysis writes nothing.** It ranks and drafts — it does not raise a service order.
-# MAGIC > That write-back, *and the human-in-the-loop approval gate in front of it*, is what Lab 3 adds
-# MAGIC > when it wires this same scoring into a deployed **custom agent**. You just built the agent's
-# MAGIC > "brain" by hand; Lab 3 gives it hands (and a gate).
+# MAGIC > That service order, *and the human-in-the-loop approval gate in front of it*, is what Lab 3 adds
+# MAGIC > when it wraps a similar ranking in a deployed **custom agent**. In Lab 3 the service order is a
+# MAGIC > dry run, so nothing is written to your tables. You built the ranking by hand; Lab 3 adds the gate.
 
 # COMMAND ----------
 
@@ -315,9 +315,9 @@
 # MAGIC | **Trigger** | Scheduled by the generated pipeline | Auto-triggered on new file arrival |
 # MAGIC | **Code you wrote** | **None** | The whole pipeline |
 # MAGIC
-# MAGIC Marc's custom agent (Lab 3) queries `fault_reports_structured` through the Maintenance
-# MAGIC Genie. When a new field report lands in the Volume, it's extracted automatically and the
-# MAGIC agent can act on it without any manual step.
+# MAGIC Sara's Maintenance Genie reads `fault_reports_structured` (Step 4). When a new field report lands
+# MAGIC in the Volume, the pipeline extracts it on its next run, with no manual step. Lab 3's agent works
+# MAGIC from sample data, so it does not read this table yet.
 
 # COMMAND ----------
 
@@ -370,8 +370,8 @@
 # MAGIC > **Beta** — if you're on a paid workspace, ask your admin to enable it and give it a try.
 # MAGIC
 # MAGIC > 💡 &nbsp;**Tip** — **Rule of thumb:** attach the volume for exploratory Q&A over a *handful* of documents;
-# MAGIC > extract to a table when you need reliable answers *across* the whole set. Marc's custom
-# MAGIC > agent has to reason over every report, so the extracted table is the right foundation.
+# MAGIC > extract to a table when you need reliable answers *across* the whole set. Marc's dispatch work
+# MAGIC > needs to reason over every report, so the extracted table is the right foundation.
 
 # COMMAND ----------
 
@@ -380,8 +380,8 @@
 # MAGIC ### What Happens Next?
 # MAGIC
 # MAGIC Marc now has clean, structured fault data flowing out of raw PDFs. In **Lab 3** you'll
-# MAGIC build a **custom agent** — deployed as a Databricks App — that reasons over this data
-# MAGIC alongside sales and the web to produce Marc's dispatch plan, with a human-in-the-loop
-# MAGIC approval gate before it acts.
+# MAGIC build a **custom agent** with the Agent Bricks CLI and deploy it to Agent Runtime as a Databricks App.
+# MAGIC It builds Marc's dispatch plan and pauses for his approval before it acts. It runs on sample data
+# MAGIC shaped like the Genie answers, so you'll see the pattern before the live data is connected.
 # MAGIC
 # MAGIC ➡️ Continue to Lab 3 — Build the Custom Agent

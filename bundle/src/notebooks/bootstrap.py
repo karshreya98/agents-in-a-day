@@ -5,13 +5,13 @@
 # MAGIC Run this **once** to stand up the whole workshop. It:
 # MAGIC 1. **Creates the catalog** (default `sunny_bay_roastery`) — or reuses it if it
 # MAGIC    already exists / an admin pre-created it.
-# MAGIC 2. **Deploys the bundle** — the setup job and both Lakeflow pipelines. (Lab 3's Lakebase is
-# MAGIC    **not** created here — each participant creates their own project in Lab 3 via the
-# MAGIC    `add-lakebase-short-term-memory` skill.)
+# MAGIC 2. **Deploys the bundle** — the setup job and both Lakeflow pipelines.
 # MAGIC 3. **Runs the setup job** end-to-end (maintenance tables, sales star schema +
 # MAGIC    metric view, pre-built Sales Genie, dashboard, and the fault-report PDFs +
 # MAGIC    `fault_reports_structured`).
-# MAGIC 4. **Installs the Lab 3 Genie Code skill** into your `.assistant/skills/` folder.
+# MAGIC 4. **Installs the `dispatch-plan` Genie Code skill** (Lab 2 · Bonus) into your `.assistant/skills/` folder.
+# MAGIC
+# MAGIC Lab 3 needs nothing from this notebook. It creates its own stores when you run `agentbricks deploy`.
 # MAGIC
 # MAGIC **Why a bootstrap notebook and not just "Deploy"?** A Lakeflow pipeline's target
 # MAGIC `catalog` is validated by Unity Catalog **at bundle-deploy time** — which is
@@ -150,10 +150,9 @@ run_cli(["current-user", "me", "-o", "json"])
 
 # COMMAND ----------
 
-# MAGIC %md ## 4. Install the Genie Code skills
+# MAGIC %md ## 4. Install the Genie Code skill
 # MAGIC Genie Code loads skills from your **`.assistant/skills/`** folder. Copy the repo's
-# MAGIC `dispatch-plan` skill (Lab 2 · Bonus) and `add-lakebase-short-term-memory` skill (Lab 3)
-# MAGIC there so participants can pick them from Genie Code's `@` Skills menu.
+# MAGIC `dispatch-plan` skill (Lab 2 · Bonus) there so you can pick it from Genie Code's `@` Skills menu.
 
 # COMMAND ----------
 
@@ -162,7 +161,7 @@ import pathlib
 import shutil
 
 _user = spark.sql("SELECT current_user()").first()[0]
-_skills = ["dispatch-plan", "add-lakebase-short-term-memory"]
+_skills = ["dispatch-plan"]
 for _skill in _skills:
     _src = pathlib.Path(bundle_root).parent / "app" / ".claude" / "skills" / _skill / "SKILL.md"
     _dst = pathlib.Path(f"/Workspace/Users/{_user}/.assistant/skills/{_skill}")
@@ -179,8 +178,7 @@ for _skill in _skills:
 
 # MAGIC %md ## 5. Deploy the bundle
 # MAGIC Creates the setup job and both Lakeflow pipelines. Passes the catalog you chose above so the
-# MAGIC pipelines target the catalog we just created. (Lab 3's Lakebase is not created here — each
-# MAGIC participant creates their own project in Lab 3, per the `add-lakebase-short-term-memory` skill.)
+# MAGIC pipelines target the catalog we just created.
 
 # COMMAND ----------
 
